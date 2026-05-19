@@ -6,6 +6,7 @@ import * as Sharing from "expo-sharing";
 import { Platform } from "react-native";
 import JSZip from "jszip";
 
+import { storage } from "@/src/utils/storage";
 import {
   BackupFormat,
   BackupRecord,
@@ -15,13 +16,43 @@ import {
   uid,
 } from "./store";
 
-export const BACKUP_DIR = `${FileSystem.documentDirectory}superbackup/`;
+const IS_WEB = Platform.OS === "web";
+const WEB_DIR = "web://superbackup/";
+
+export const BACKUP_DIR = IS_WEB
+  ? WEB_DIR
+  : `${FileSystem.documentDirectory ?? ""}superbackup/`;
+
+const webFileKey = (uri: string) => `sb.file.${uri}`;
 
 async function ensureDir() {
+  if (IS_WEB) return;
   const info = await FileSystem.getInfoAsync(BACKUP_DIR);
   if (!info.exists) {
     await FileSystem.makeDirectoryAsync(BACKUP_DIR, { intermediates: true });
   }
+}
+
+async function writeFile(
+  uri: string,
+  payload: { text?: string; base64?: string },
+): Promise<number> {
+  if (IS_WEB) {
+    const stored = payload.base64
+      ? `b64:${payload.base64}`
+      : `txt:${payload.text ?? ""}`;
+    await storage.setItem(webFileKey(uri), stored);
+    return (payload.text ?? payload.base64 ?? "").length;
+  }
+  if (payload.base64 !== undefined) {
+    await FileSystem.writeAsStringAsync(uri, payload.base64, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+  } else {
+    await FileSystem.writeAsStringAsync(uri, payload.text ?? "");
+  }
+  const info = await FileSystem.getInfoAsync(uri);
+  return ((info as any).size as number) ?? 0;
 }
 
 // ---- Collectors ----
@@ -321,25 +352,20 @@ export async function runBackup(opts: {
     zip.file("manifest.json", JSON.stringify(manifest, null, 2));
     const b64 = await zip.generateAsync({ type: "base64", compression: "DEFLATE" });
     outUri = `${BACKUP_DIR}${baseName}.zip`;
-    await FileSystem.writeAsStringAsync(outUri, b64, {
-      encoding: FileSystem.EncodingType.Base64,
-    });
-    const info = await FileSystem.getInfoAsync(outUri);
-    sizeBytes = (info as any).size ?? 0;
+    sizeBytes = await writeFile(outUri, { base64: b64 });
   } else {
-    // Single file fallback — combine into one text/json blob
+    let text: string;
     if (opts.format === "json") {
       const payload: any = { id, createdAt: ts.toISOString(), data: {} };
       results.forEach((r) => (payload.data[r.category] = r.data));
       outUri = `${BACKUP_DIR}${baseName}.json`;
-      await FileSystem.writeAsStringAsync(outUri, JSON.stringify(payload, null, 2));
+      text = JSON.stringify(payload, null, 2);
     } else {
       const parts = results.map((r) => render(opts.format, r.category, r.data));
       outUri = `${BACKUP_DIR}${baseName}.${ext(opts.format)}`;
-      await FileSystem.writeAsStringAsync(outUri, parts.join("\n\n"));
+      text = parts.join("\n\n");
     }
-    const info = await FileSystem.getInfoAsync(outUri);
-    sizeBytes = (info as any).size ?? 0;
+    sizeBytes = await writeFile(outUri, { text });
   }
 
   next("Saving record...");
@@ -357,13 +383,53 @@ export async function runBackup(opts: {
   return record;
 }
 
+function mimeFor(uri: string): string {
+  if (uri.endsWith(".zip")) return "application/zip";
+  if (uri.endsWith(".json")) return "application/json";
+  if (uri.endsWith(".csv")) return "text/csv";
+  return "text/plain";
+}
+
 export async function shareBackupFile(uri: string): Promise<boolean> {
+  if (IS_WEB) {
+    const raw = await storage.getItem<string>(webFileKey(uri), "");
+    if (!raw) return false;
+    const isB64 = raw.startsWith("b64:");
+    const payload = raw.slice(4);
+    const filename = uri.split("/").pop() ?? "backup";
+    try {
+      let blob: Blob;
+      if (isB64) {
+        const bin = atob(payload);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        blob = new Blob([bytes], { type: mimeFor(uri) });
+      } else {
+        blob = new Blob([payload], { type: mimeFor(uri) });
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      return true;
+    } catch {
+      return false;
+    }
+  }
   if (!(await Sharing.isAvailableAsync())) return false;
   await Sharing.shareAsync(uri);
   return true;
 }
 
 export async function deleteBackupFile(uri: string): Promise<void> {
+  if (IS_WEB) {
+    await storage.removeItem(webFileKey(uri));
+    return;
+  }
   try {
     await FileSystem.deleteAsync(uri, { idempotent: true });
   } catch {}
@@ -371,11 +437,17 @@ export async function deleteBackupFile(uri: string): Promise<void> {
 
 export async function restoreNotesFromBackup(uri: string): Promise<Note[] | null> {
   try {
-    if (uri.endsWith(".json")) {
-      const txt = await FileSystem.readAsStringAsync(uri);
-      const parsed = JSON.parse(txt);
-      if (parsed?.data?.notes && Array.isArray(parsed.data.notes)) return parsed.data.notes;
+    if (!uri.endsWith(".json")) return null;
+    let txt: string;
+    if (IS_WEB) {
+      const raw = await storage.getItem<string>(webFileKey(uri), "");
+      if (!raw || raw.startsWith("b64:")) return null;
+      txt = raw.slice(4);
+    } else {
+      txt = await FileSystem.readAsStringAsync(uri);
     }
+    const parsed = JSON.parse(txt);
+    if (parsed?.data?.notes && Array.isArray(parsed.data.notes)) return parsed.data.notes;
     return null;
   } catch {
     return null;

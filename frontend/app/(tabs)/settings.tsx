@@ -158,7 +158,11 @@ export default function SettingsScreen() {
             </View>
             <View style={{ flex: 1 }}>
               <Text style={styles.rowLabel}>Used by backups</Text>
-              <Text style={styles.rowHint} numberOfLines={1}>{BACKUP_DIR}</Text>
+              <Text style={styles.rowHint} numberOfLines={1}>
+                {BACKUP_DIR.startsWith("web://")
+                  ? "In-browser storage (preview)"
+                  : BACKUP_DIR}
+              </Text>
             </View>
             <Text style={styles.dataValue} testID="settings-storage-used">{humanSize(storageBytes)}</Text>
           </View>

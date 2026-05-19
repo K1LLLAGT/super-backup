@@ -2,7 +2,6 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useMemo, useState } from "react";
 import {
   ActivityIndicator,
-  Alert,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -29,8 +28,9 @@ import {
   BackupFormat,
   Category,
   getSettings,
+  humanSize as humanSizeLocal,
 } from "@/src/lib/store";
-import { runBackup, shareBackupFile } from "@/src/lib/backup";
+import { runBackup } from "@/src/lib/backup";
 
 type Option = { key: Category; label: string; Icon: any; hint: string; warn?: boolean };
 
@@ -57,6 +57,8 @@ export default function NewBackup() {
   const [busy, setBusy] = useState(false);
   const [step, setStep] = useState<string>("");
   const [progress, setProgress] = useState({ current: 0, total: 0 });
+  const [errorMsg, setErrorMsg] = useState<string>("");
+  const [successMsg, setSuccessMsg] = useState<string>("");
 
   useEffect(() => {
     (async () => {
@@ -87,6 +89,8 @@ export default function NewBackup() {
   const start = async () => {
     if (!canStart) return;
     setBusy(true);
+    setErrorMsg("");
+    setSuccessMsg("");
     try {
       const rec = await runBackup({
         name: name.trim(),
@@ -100,18 +104,13 @@ export default function NewBackup() {
       });
       await addBackup(rec);
       setBusy(false);
-      Alert.alert("Backup complete", `${rec.name} saved.`, [
-        { text: "Share", onPress: () => shareBackupFile(rec.fileUri) },
-        {
-          text: "Open",
-          onPress: () =>
-            router.replace({ pathname: "/backup/[id]", params: { id: rec.id } }),
-        },
-        { text: "Done", style: "cancel", onPress: () => router.back() },
-      ]);
+      setSuccessMsg(`${rec.name} saved · ${humanSizeLocal(rec.sizeBytes)}`);
+      setTimeout(() => {
+        router.replace({ pathname: "/backup/[id]", params: { id: rec.id } });
+      }, 600);
     } catch (e: any) {
       setBusy(false);
-      Alert.alert("Backup failed", e?.message ?? "Unknown error");
+      setErrorMsg(e?.message ?? "Backup failed. Please try again.");
     }
   };
 
@@ -214,6 +213,17 @@ export default function NewBackup() {
         </View>
 
         <Text style={styles.summary}>Selected: {summaryText}</Text>
+
+        {errorMsg ? (
+          <View style={styles.banner} testID="backup-error-banner">
+            <Text style={styles.bannerErr}>{errorMsg}</Text>
+          </View>
+        ) : null}
+        {successMsg ? (
+          <View style={[styles.banner, styles.bannerSuccess]} testID="backup-success-banner">
+            <Text style={styles.bannerOk}>{successMsg}</Text>
+          </View>
+        ) : null}
       </ScrollView>
 
       <View style={styles.footer}>
@@ -355,4 +365,15 @@ const styles = StyleSheet.create({
   progressBar: { height: "100%", backgroundColor: theme.accent.primary, borderRadius: 999 },
   progressMeta: { flexDirection: "row", alignItems: "center", gap: 10, marginTop: 10 },
   progressText: { color: theme.text.secondary, fontSize: 12, fontFamily: theme.font.mono },
+  banner: {
+    marginTop: 16,
+    padding: 12,
+    borderRadius: 10,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: "rgba(239,68,68,0.5)",
+    backgroundColor: "rgba(239,68,68,0.1)",
+  },
+  bannerSuccess: { borderColor: "rgba(16,185,129,0.5)", backgroundColor: "rgba(16,185,129,0.1)" },
+  bannerErr: { color: theme.accent.danger, fontSize: 13 },
+  bannerOk: { color: theme.accent.success, fontSize: 13, fontWeight: "600" },
 });

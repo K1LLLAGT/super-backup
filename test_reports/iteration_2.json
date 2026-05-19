@@ -1,0 +1,41 @@
+{
+  "summary": "Retest of Super Backup Expo/RN app on web preview after fixes for web FileSystem shim and inline banners. The previously SILENT Notes-only backup flow now WORKS end-to-end: success banner 'backup-success-banner' renders with size, auto-navigation to Backup Detail occurs, history record persists in localStorage (sb.history.v1) with format=json, zipped=true, sizeBytes>0. Backup Detail renders hero stats, Contents list (notes: 0 items as expected), and the Share/QR/Restore/Delete action grid. QR modal opens with SVG QR code (qr-code testID has child <svg>) and closes via close-qr. History tab list shows the row (testID backup-row-<id>) with size and JSON format badge. Settings now displays 'In-browser storage (preview)' (no 'nullsuperbackup/') and a non-zero settings-storage-used ('516 B'). ONE NEW ISSUE FOUND: Delete from the Backup Detail screen is a silent no-op on web (URL stays on detail; sb.history.v1 unchanged), because Alert.alert with 3 buttons (Cancel/Delete/destructive) is a no-op on react-native-web — same anti-pattern as the original 'Backup complete' alert that was already replaced with inline banners.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "app/backup/[id].tsx remove()", "issue": "Delete button on Backup Detail uses Alert.alert with multi-button (Cancel + destructive Delete). On react-native-web this is a no-op, so tapping Delete does nothing — the record is NOT removed and the screen does not pop. Same root cause class as the original silent Alert.alert in NewBackup.", "testID": "action-delete", "priority": "HIGH"},
+      {"component": "app/(tabs)/history.tsx handleDelete + share", "issue": "History row Delete and Share/Restore alerts use the same multi-button Alert.alert pattern — also silently no-op on web preview (not exercised in this retest but identical code shape).", "testID": "delete-*", "priority": "MEDIUM"},
+      {"component": "app/backup/[id].tsx restore()", "issue": "Restore on a ZIP/non-notes backup uses Alert.alert (single or multi-button) — single-button alerts work via window.alert on RN-web, but the confirmation flow (Cancel/Restore) will silently no-op on web like Delete.", "testID": "action-restore", "priority": "MEDIUM"}
+    ],
+    "integration_issues": [
+      {"flow": "Backup Detail -> Delete -> back to History", "issue": "Deletion does not occur on web because of multi-button Alert.alert. Verified by reading sb.history.v1 after tap: record still present; URL still /backup/<id>.", "affected_testIDs": ["action-delete"]}
+    ],
+    "design_issues": [
+      {"screen": "History row", "issues": ["Row does not render a separate 'ZIP' badge — only category and format badges (e.g. NOTES, JSON). If the spec calls for a visible ZIP indicator next to the format, add one when item.zipped is true."]},
+      {"screen": "All screens", "issues": ["Console deprecation warning 'props.pointerEvents is deprecated. Use style.pointerEvents' (from a dependency, non-blocking)."]}
+    ],
+    "react_native_issues": [
+      {"component": "Alert.alert usage across detail + history + settings", "issue": "Multi-button Alert.alert is effectively a no-op on react-native-web. For web preview, replace with window.confirm fallback (Platform.OS === 'web') or an in-app confirmation modal so destructive actions remain testable and visible."}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Replace the multi-button Alert.alert in app/backup/[id].tsx remove() with either a Platform.OS === 'web' window.confirm() branch or an inline confirm modal, so Delete actually deletes on web preview.",
+    "Apply the same web-safe confirm pattern to handleDelete and restore() so all destructive/confirm flows work on web.",
+    "Optional: add a visible 'ZIP' badge in the History row when item.zipped is true (currently only the format badge shows)."
+  ],
+  "critical_code_review_comments": [
+    "src/lib/backup.ts web shim looks correct: writes to AsyncStorage under sb.file.<uri>, JSZip used with base64; size accounting OK (counts string length, acceptable for UI).",
+    "app/backup/new.tsx success/error banners are testable and replace the broken Alert.alert flow — good.",
+    "Settings storage label now branches on web:// prefix — good.",
+    "Remaining Alert.alert call sites (detail Delete/Restore, history handleDelete, settings clearAll) still rely on multi-button alerts which silently fail on react-native-web; needs the same treatment used for the New Backup banners.",
+    "react-native-qrcode-svg renders the QR as <svg> inside the qr-code testID wrapper — works fine on web."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (frontend-only)", "frontend": "Backup-create flow now PASSES end-to-end on web. 5 of 6 retest items pass; Delete-from-Detail still silently fails on web preview."},
+  "seed_data_creation": "Cleared sb.history.v1 and seeded sb.notes.v1 with a single note via localStorage to make Notes-only backup deterministic on web.",
+  "retest_needed": true,
+  "should_main_agent_self_test": true,
+  "context_for_next_testing_agent": "Preview URL: https://super-backup.preview.emergentagent.com (EXPO_PUBLIC_BACKEND_URL in /app/frontend/.env). Mobile viewport 390x844. Verified testIDs in this run: cta-create-backup, option-{contacts|calendar|notes}, start-backup, backup-success-banner, action-{share|qr|restore|delete}, qr-code (svg child), close-qr, back-detail, tab-icon-{history|settings}, backup-row-<id>, settings-storage-used. Web shim now writes file payloads to AsyncStorage key sb.file.<uri>; share triggers a Blob/anchor download. Multi-button Alert.alert on RN-web is a no-op — main agent should refactor remove()/handleDelete()/restore() to use window.confirm on web (or inline modal). After fix, retest only: Delete from Backup Detail removes record from history, Delete from History row also removes record, Restore on JSON non-zipped backup confirms and merges notes.",
+  "rca_of_issue": "Reproduction: 1) Run Notes-only backup from dashboard. 2) On Backup Detail tap 'Delete'. Expected: confirm prompt then navigate back and row gone from History. Actual on web preview: tap is registered but nothing happens — URL stays on /backup/<id>, sb.history.v1 still contains the record. RCA: app/backup/[id].tsx remove() invokes Alert.alert('Delete backup?', ..., [Cancel, {text:'Delete', style:'destructive', onPress: ...}]). react-native-web only emulates Alert.alert with a single button via window.alert; multi-button alerts have no implementation and the onPress callback is never invoked. Same root cause as the original 'Backup complete' alert that was already fixed with inline banners. Mitigation: add a Platform.OS==='web' branch using window.confirm(message) and execute the onPress when confirmed, or replace with an inline confirm modal (Modal component) that does not depend on Alert. Apply the same fix to history.tsx handleDelete, detail.tsx restore(), and settings.tsx clearAll for consistency."
+}
