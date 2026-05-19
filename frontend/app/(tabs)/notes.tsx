@@ -1,7 +1,6 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import {
-  Alert,
   FlatList,
   KeyboardAvoidingView,
   Modal,
@@ -17,6 +16,7 @@ import { Plus, Trash2, X } from "lucide-react-native";
 
 import { theme } from "@/src/lib/theme";
 import { deleteNote, getNotes, Note, uid, upsertNote } from "@/src/lib/store";
+import { confirmAction } from "@/src/lib/dialog";
 
 export default function NotesScreen() {
   const [notes, setNotes] = useState<Note[]>([]);
@@ -57,17 +57,16 @@ export default function NotesScreen() {
   };
 
   const remove = (n: Note) => {
-    Alert.alert("Delete note?", n.title, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: async () => {
-          await deleteNote(n.id);
-          load();
-        },
+    confirmAction({
+      title: "Delete note?",
+      message: n.title,
+      confirmLabel: "Delete",
+      destructive: true,
+      onConfirm: async () => {
+        await deleteNote(n.id);
+        load();
       },
-    ]);
+    });
   };
 
   return (

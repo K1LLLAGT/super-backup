@@ -1,7 +1,6 @@
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import {
-  Alert,
   Image,
   Modal,
   Pressable,
@@ -36,6 +35,7 @@ import {
   restoreNotesFromBackup,
   shareBackupFile,
 } from "@/src/lib/backup";
+import { confirmAction, notify } from "@/src/lib/dialog";
 
 const QR_IMG =
   "https://static.prod-images.emergentagent.com/jobs/92ca9a43-6873-4281-ba8a-69429fa13e6b/images/dc1aeca9b1980fcbf863992b211e4e7e873dce60d5afeb78a8db8f3003a8c954.png";
@@ -65,57 +65,51 @@ export default function BackupDetail() {
 
   const share = async () => {
     const ok = await shareBackupFile(rec.fileUri);
-    if (!ok) Alert.alert("Sharing unavailable", "Cannot share on this device.");
+    if (!ok) notify("Sharing unavailable", "Cannot share on this device.");
   };
 
   const restore = () => {
     if (!rec.categories.includes("notes")) {
-      Alert.alert(
+      notify(
         "Restore",
         "This backup doesn't include notes. Use Share to move the archive to another device.",
       );
       return;
     }
-    Alert.alert(
-      "Restore notes from this backup?",
-      "Existing notes with the same id will be overwritten.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Restore",
-          onPress: async () => {
-            const restored = await restoreNotesFromBackup(rec.fileUri);
-            if (!restored) {
-              Alert.alert(
-                "Restore unsupported",
-                "Notes can only be restored from JSON (non-zipped) backups created in this app.",
-              );
-              return;
-            }
-            const current = await getNotes();
-            const map = new Map(current.map((n) => [n.id, n]));
-            restored.forEach((n) => map.set(n.id, n));
-            await saveNotes(Array.from(map.values()));
-            Alert.alert("Restored", `${restored.length} notes merged.`);
-          },
-        },
-      ],
-    );
+    confirmAction({
+      title: "Restore notes from this backup?",
+      message: "Existing notes with the same id will be overwritten.",
+      confirmLabel: "Restore",
+      onConfirm: async () => {
+        const restored = await restoreNotesFromBackup(rec.fileUri);
+        if (!restored) {
+          notify(
+            "Restore unsupported",
+            "Notes can only be restored from JSON (non-zipped) backups created in this app.",
+          );
+          return;
+        }
+        const current = await getNotes();
+        const map = new Map(current.map((n) => [n.id, n]));
+        restored.forEach((n) => map.set(n.id, n));
+        await saveNotes(Array.from(map.values()));
+        notify("Restored", `${restored.length} notes merged.`);
+      },
+    });
   };
 
   const remove = () => {
-    Alert.alert("Delete backup?", `"${rec.name}" will be removed.`, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: async () => {
-          await deleteBackupFile(rec.fileUri);
-          await deleteBackup(rec.id);
-          router.back();
-        },
+    confirmAction({
+      title: "Delete backup?",
+      message: `"${rec.name}" will be removed.`,
+      confirmLabel: "Delete",
+      destructive: true,
+      onConfirm: async () => {
+        await deleteBackupFile(rec.fileUri);
+        await deleteBackup(rec.id);
+        router.back();
       },
-    ]);
+    });
   };
 
   const qrPayload = JSON.stringify({

@@ -1,7 +1,6 @@
 import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import {
-  Alert,
   Linking,
   Pressable,
   ScrollView,
@@ -32,6 +31,7 @@ import {
   Settings,
 } from "@/src/lib/store";
 import { BACKUP_DIR, deleteBackupFile } from "@/src/lib/backup";
+import { confirmAction, notify } from "@/src/lib/dialog";
 import * as FileSystem from "expo-file-system/legacy";
 
 const FORMATS: BackupFormat[] = ["json", "csv", "txt"];
@@ -55,29 +55,24 @@ export default function SettingsScreen() {
   };
 
   const clearAll = () => {
-    Alert.alert(
-      "Delete all backups?",
-      "This permanently removes every backup file on this device. The action cannot be undone.",
-      [
-        { text: "Cancel", style: "cancel" },
-        {
-          text: "Delete all",
-          style: "destructive",
-          onPress: async () => {
-            const list = await getHistory();
-            for (const b of list) await deleteBackupFile(b.fileUri);
-            try {
-              await FileSystem.deleteAsync(BACKUP_DIR, { idempotent: true });
-            } catch {}
-            // wipe history record
-            const { storage } = await import("@/src/utils/storage");
-            await storage.removeItem("sb.history.v1");
-            refresh();
-            Alert.alert("Cleared", "All backups have been deleted.");
-          },
-        },
-      ],
-    );
+    confirmAction({
+      title: "Delete all backups?",
+      message:
+        "This permanently removes every backup file on this device. The action cannot be undone.",
+      confirmLabel: "Delete all",
+      destructive: true,
+      onConfirm: async () => {
+        const list = await getHistory();
+        for (const b of list) await deleteBackupFile(b.fileUri);
+        try {
+          await FileSystem.deleteAsync(BACKUP_DIR, { idempotent: true });
+        } catch {}
+        const { storage } = await import("@/src/utils/storage");
+        await storage.removeItem("sb.history.v1");
+        refresh();
+        notify("Cleared", "All backups have been deleted.");
+      },
+    });
   };
 
   return (

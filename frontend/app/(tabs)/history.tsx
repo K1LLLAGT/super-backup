@@ -1,7 +1,6 @@
 import { useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import {
-  Alert,
   FlatList,
   Image,
   Pressable,
@@ -20,6 +19,7 @@ import {
   humanSize,
 } from "@/src/lib/store";
 import { deleteBackupFile, shareBackupFile } from "@/src/lib/backup";
+import { confirmAction, notify } from "@/src/lib/dialog";
 
 const EMPTY_IMG =
   "https://static.prod-images.emergentagent.com/jobs/92ca9a43-6873-4281-ba8a-69429fa13e6b/images/f121a739878254729f916b93de992b1e6e59ed9043241bd00782fe7c4ee92549.png";
@@ -39,23 +39,22 @@ export default function HistoryScreen() {
   );
 
   const handleDelete = (rec: BackupRecord) => {
-    Alert.alert("Delete backup?", `"${rec.name}" will be removed.`, [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete",
-        style: "destructive",
-        onPress: async () => {
-          await deleteBackupFile(rec.fileUri);
-          await deleteBackup(rec.id);
-          load();
-        },
+    confirmAction({
+      title: "Delete backup?",
+      message: `"${rec.name}" will be removed.`,
+      confirmLabel: "Delete",
+      destructive: true,
+      onConfirm: async () => {
+        await deleteBackupFile(rec.fileUri);
+        await deleteBackup(rec.id);
+        load();
       },
-    ]);
+    });
   };
 
   const handleShare = async (rec: BackupRecord) => {
     const ok = await shareBackupFile(rec.fileUri);
-    if (!ok) Alert.alert("Sharing not available", "Cannot share on this device.");
+    if (!ok) notify("Sharing not available", "Cannot share on this device.");
   };
 
   return (
@@ -108,6 +107,11 @@ export default function HistoryScreen() {
                         {item.format.toUpperCase()}
                       </Text>
                     </View>
+                    {item.zipped ? (
+                      <View style={[styles.badge, styles.badgeAccent]}>
+                        <Text style={[styles.badgeText, { color: theme.text.primary }]}>ZIP</Text>
+                      </View>
+                    ) : null}
                   </View>
                 </View>
                 <ChevronRight size={18} color={theme.text.tertiary} />
