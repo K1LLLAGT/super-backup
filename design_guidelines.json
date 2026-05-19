@@ -1,0 +1,137 @@
+{
+  "project_name": "Super Backup",
+  "platform": "mobile_web_app",
+  "theme": "Dark",
+  "archetype": "Archetype 4: Swiss & High-Contrast",
+  "design_philosophy": {
+    "core_principles": [
+      "Vault-Like Security: The app must feel like a secure offline vault. Deep dark backgrounds with high-contrast data points.",
+      "Utilitarian Density: Follow 'The Control Room' grid. No wasted space. Data (dates, sizes, item counts) is king.",
+      "Tonal Elevation: Avoid heavy shadows. Use subtle background lightness changes and 1px crisp borders to separate cards.",
+      "Precision Typography: Use technical sans-serif for headings and monospace for numbers/data sizes to imply precision."
+    ]
+  },
+  "typography": {
+    "rules": [
+      "DO NOT use Inter or generic sans for headings.",
+      "Use Monospace for all data points (bytes, dates, item counts)."
+    ],
+    "families": {
+      "heading": "Outfit",
+      "body": "Inter",
+      "mono": "JetBrains Mono"
+    },
+    "scales": {
+      "h1": "text-4xl tracking-tighter leading-none font-bold",
+      "h2": "text-2xl tracking-tight leading-tight font-semibold",
+      "h3": "text-xl tracking-tight font-medium",
+      "body": "text-base leading-relaxed",
+      "small": "text-sm text-slate-400",
+      "overline": "text-xs uppercase tracking-[0.2em] font-semibold text-slate-500",
+      "data": "font-mono text-sm tracking-tight text-slate-300"
+    }
+  },
+  "colors": {
+    "background": {
+      "base": "#0A0B0E",
+      "surface": "#121316",
+      "elevated": "#1C1E23",
+      "modal_overlay": "rgba(0, 0, 0, 0.7)"
+    },
+    "border": {
+      "default": "rgba(255, 255, 255, 0.1)",
+      "focus": "rgba(59, 130, 246, 0.5)"
+    },
+    "text": {
+      "primary": "#F8FAFC",
+      "secondary": "#94A3B8",
+      "tertiary": "#64748B",
+      "inverted": "#0A0B0E"
+    },
+    "accent": {
+      "primary": "#2563EB",
+      "primary_hover": "#3B82F6",
+      "success": "#10B981",
+      "warning": "#F59E0B",
+      "danger": "#EF4444"
+    }
+  },
+  "layout_and_spacing": {
+    "container": "p-4 sm:p-6 max-w-md mx-auto h-full flex flex-col",
+    "bento_grid": "grid grid-cols-2 gap-4",
+    "list_spacing": "flex flex-col gap-3",
+    "card_padding": "p-4",
+    "border_radius": {
+      "card": "rounded-lg",
+      "button": "rounded-md",
+      "badge": "rounded-full"
+    }
+  },
+  "components": {
+    "header": {
+      "style": "sticky top-0 z-50 backdrop-blur-xl bg-[#0A0B0E]/80 border-b border-white/10 pb-4 pt-6 px-4 flex justify-between items-center",
+      "notes": "Must stay fixed. Title on left, Settings/Profile icon on right."
+    },
+    "card": {
+      "base": "bg-[#121316] border border-white/10 rounded-lg p-4 relative overflow-hidden",
+      "interactive": "active:scale-[0.98] transition-transform duration-200",
+      "selected": "border-blue-500 bg-blue-500/10"
+    },
+    "button": {
+      "primary": "w-full bg-blue-600 text-white py-3 px-4 rounded-md font-medium tracking-wide flex justify-center items-center gap-2 active:bg-blue-500 transition-colors",
+      "secondary": "w-full bg-[#1C1E23] text-white py-3 px-4 rounded-md border border-white/10 font-medium active:bg-[#2A2D35] transition-colors"
+    },
+    "progress_ring": {
+      "track": "stroke-[#1C1E23]",
+      "indicator": "stroke-blue-500",
+      "notes": "Use SVG circle. Display storage percentage inside."
+    },
+    "bottom_nav": {
+      "style": "fixed bottom-0 w-full bg-[#0A0B0E]/90 backdrop-blur-xl border-t border-white/10 pb-safe pt-3 px-6 flex justify-between items-center z-50"
+    }
+  },
+  "screens": {
+    "dashboard": {
+      "layout": "Scrollable view. Top: Storage Progress Ring + Last Backup Overline. Middle: Bento grid of categories (Contacts, Photos, etc.) with item counts. Bottom: 'Create Backup' primary CTA."
+    },
+    "create_backup": {
+      "layout": "List of toggleable categories. Format selector (segmented control: JSON/CSV/TXT). Toggle switch for 'Compress to ZIP'. Sticky bottom primary CTA: 'Start Backup'."
+    },
+    "history": {
+      "layout": "Vertical list of backup cards. Each card shows Date (monospace), Size, and Targets. Tap expands to show Actions: Restore, Share QR, Delete."
+    },
+    "qr_share": {
+      "layout": "Modal. Dark overlay. Central card with QR Code (black on white bg for scannability). 'Scan from another device' instruction text."
+    },
+    "notes_manager": {
+      "layout": "List of text notes. Floating Action Button (FAB) or top right '+' to add note. Inline editing modal."
+    }
+  },
+  "micro_interactions": {
+    "list_items": "Staggered fade-up entrance on load.",
+    "buttons": "Slight scale down (0.98) on press.",
+    "backup_progress": "Pulse animation on the active item being backed up. Progress bar filling smoothly."
+  },
+  "icons": {
+    "library": "lucide-react",
+    "style": "stroke-width 2, clean, geometric."
+  },
+  "assets": {
+    "hero_background": {
+      "url": "https://static.prod-images.emergentagent.com/jobs/92ca9a43-6873-4281-ba8a-69429fa13e6b/images/856675276d8a1543ec84477ab5f5307e815795cf01c9403990106e1273ca7abf.png",
+      "description": "Abstract secure vault mesh background. Use as absolute positioned background with 10% opacity behind the dashboard."
+    },
+    "empty_state_history": {
+      "url": "https://static.prod-images.emergentagent.com/jobs/92ca9a43-6873-4281-ba8a-69429fa13e6b/images/f121a739878254729f916b93de992b1e6e59ed9043241bd00782fe7c4ee92549.png",
+      "description": "3D minimalist glowing folder. Use when backup history is empty."
+    },
+    "qr_share_illustration": {
+      "url": "https://static.prod-images.emergentagent.com/jobs/92ca9a43-6873-4281-ba8a-69429fa13e6b/images/dc1aeca9b1980fcbf863992b211e4e7e873dce60d5afeb78a8db8f3003a8c954.png",
+      "description": "Illustration of phones connecting via QR. Place at the top of the QR Share modal."
+    }
+  },
+  "accessibility_and_testing": {
+    "contrast": "Ensure all text against #121316 meets APCA standards. Inactive text should not drop below #64748B.",
+    "testing_attributes": "All interactive elements (buttons, nav items, category toggles) MUST include role-based data-testid attributes (e.g., data-testid='start-backup-button')."
+  }
+}
