@@ -14,8 +14,13 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import {
   CalendarDays,
   ChevronLeft,
+  Cloud,
+  CloudOff,
+  Eye,
+  EyeOff,
   FolderTree,
   Image as ImageIcon,
+  Lock,
   MessageSquare,
   NotebookPen,
   Play,
@@ -30,7 +35,7 @@ import {
   getSettings,
   humanSize as humanSizeLocal,
 } from "@/src/lib/store";
-import { runBackup } from "@/src/lib/backup";
+import { BackupCloudError, runBackup } from "@/src/lib/backup";
 
 type Option = { key: Category; label: string; Icon: any; hint: string; warn?: boolean };
 

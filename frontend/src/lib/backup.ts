@@ -320,6 +320,8 @@ export async function runBackup(opts: {
   categories: Category[];
   format: BackupFormat;
   zipped: boolean;
+  password?: string;
+  cloud?: { provider: "webdav"; config: WebDAVConfig };
   onProgress?: RunProgress;
 }): Promise<BackupRecord> {
   await ensureDir();
@@ -327,7 +329,10 @@ export async function runBackup(opts: {
   const ts = new Date();
   const stamp = ts.toISOString().replace(/[:.]/g, "-");
   const baseName = (opts.name?.trim() || `backup-${stamp}`).replace(/\s+/g, "_");
-  const total = opts.categories.length + 2;
+  const willEncrypt = !!opts.password && opts.zipped;
+  const willUpload = !!opts.cloud;
+  const total =
+    opts.categories.length + 2 + (willEncrypt ? 1 : 0) + (willUpload ? 1 : 0);
   let step = 0;
   const next = (s: string) => opts.onProgress?.({ step: s, current: ++step, total });
 
@@ -343,6 +348,7 @@ export async function runBackup(opts: {
 
   let outUri: string;
   let sizeBytes = 0;
+  let encrypted = false;
 
   if (opts.zipped) {
     const zip = new JSZip();
@@ -363,11 +369,20 @@ export async function runBackup(opts: {
         message: r.message,
       })),
       platform: Platform.OS,
+      encrypted: willEncrypt,
     };
     zip.file("manifest.json", JSON.stringify(manifest, null, 2));
     const b64 = await zip.generateAsync({ type: "base64", compression: "DEFLATE" });
-    outUri = `${BACKUP_DIR}${baseName}.zip`;
-    sizeBytes = await writeFile(outUri, { base64: b64 });
+    if (willEncrypt) {
+      next("Encrypting (AES-256)...");
+      const envelope = encryptString(b64, opts.password!);
+      outUri = `${BACKUP_DIR}${baseName}.zip.enc`;
+      sizeBytes = await writeFile(outUri, { text: envelope });
+      encrypted = true;
+    } else {
+      outUri = `${BACKUP_DIR}${baseName}.zip`;
+      sizeBytes = await writeFile(outUri, { base64: b64 });
+    }
   } else {
     let text: string;
     if (opts.format === "json") {
@@ -383,7 +398,6 @@ export async function runBackup(opts: {
     sizeBytes = await writeFile(outUri, { text });
   }
 
-  next("Saving record...");
   const record: BackupRecord = {
     id,
     name: baseName,
@@ -391,11 +405,60 @@ export async function runBackup(opts: {
     categories: opts.categories,
     format: opts.format,
     zipped: opts.zipped,
+    encrypted,
     fileUri: outUri,
     sizeBytes,
     counts,
   };
+
+  if (willUpload && opts.cloud) {
+    next("Uploading to cloud...");
+    try {
+      const filename = outUri.split("/").pop() ?? `${baseName}.bin`;
+      const payload = await readFilePayload(outUri);
+      const res = await webdavUpload(opts.cloud.config, filename, payload);
+      record.cloud = {
+        provider: "webdav",
+        href: res.href,
+        filename,
+        uploadedAt: new Date().toISOString(),
+      };
+    } catch (e: any) {
+      throw new BackupCloudError(record, e?.message ?? "Cloud upload failed");
+    }
+  }
+
+  next("Saving record...");
   return record;
+}
+
+async function readFilePayload(
+  uri: string,
+): Promise<{ text?: string; base64?: string; mime?: string }> {
+  const mime = mimeFor(uri);
+  if (IS_WEB) {
+    const raw = await storage.getItem<string>(webFileKey(uri), "");
+    if (!raw) throw new Error("File not found in local cache");
+    if (raw.startsWith("b64:")) return { base64: raw.slice(4), mime };
+    return { text: raw.slice(4), mime };
+  }
+  if (uri.endsWith(".zip")) {
+    const b64 = await FileSystem.readAsStringAsync(uri, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+    return { base64: b64, mime };
+  }
+  const text = await FileSystem.readAsStringAsync(uri);
+  return { text, mime };
+}
+
+export class BackupCloudError extends Error {
+  record: BackupRecord;
+  constructor(record: BackupRecord, message: string) {
+    super(message);
+    this.name = "BackupCloudError";
+    this.record = record;
+  }
 }
 
 function mimeFor(uri: string): string {

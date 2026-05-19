@@ -57,6 +57,22 @@ export default function SettingsScreen() {
     await saveSettings(next);
   };
 
+  const updateWebdav = async (patch: Partial<Settings["webdav"]>) => {
+    const nextW = { ...settings.webdav, ...patch };
+    const next = { ...settings, webdav: nextW };
+    setSettings(next);
+    await saveSettings(next);
+  };
+
+  const [testing, setTesting] = useState(false);
+  const testWebdav = async () => {
+    setTesting(true);
+    const res = await testConnection(settings.webdav);
+    setTesting(false);
+    if (res.ok) notify("Connection OK", "Your WebDAV server is reachable.");
+    else notify("Connection failed", res.message ?? "Unknown error");
+  };
+
   const clearAll = () => {
     confirmAction({
       title: "Delete all backups?",
