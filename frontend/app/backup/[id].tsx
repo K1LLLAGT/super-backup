@@ -120,6 +120,7 @@ export default function BackupDetail() {
       restored.forEach((n) => map.set(n.id, n));
       await saveNotes(Array.from(map.values()));
       setShowRestore(false);
+      setRestorePassword("");
       notify("Restored", `${restored.length} notes merged.`);
     } finally {
       setBusy(false);
