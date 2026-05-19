@@ -25,15 +25,29 @@ export type BackupRecord = {
   categories: Category[];
   format: BackupFormat;
   zipped: boolean;
+  encrypted: boolean;
   fileUri: string;
   sizeBytes: number;
   counts: Partial<Record<Category, number>>;
+  cloud?: {
+    provider: "webdav";
+    href: string;
+    filename: string;
+    uploadedAt: string;
+  };
 };
 
 export type Settings = {
   autoBackup: boolean;
   defaultFormat: BackupFormat;
   defaultZip: boolean;
+  webdav: {
+    enabled: boolean;
+    baseUrl: string;
+    username: string;
+    password: string;
+    folder: string;
+  };
 };
 
 const HISTORY_KEY = "sb.history.v1";
@@ -44,6 +58,13 @@ export const defaultSettings: Settings = {
   autoBackup: false,
   defaultFormat: "json",
   defaultZip: true,
+  webdav: {
+    enabled: false,
+    baseUrl: "",
+    username: "",
+    password: "",
+    folder: "SuperBackup",
+  },
 };
 
 // History
@@ -105,9 +126,23 @@ export async function getSettings(): Promise<Settings> {
   const raw = await storage.getItem<string>(SETTINGS_KEY, "");
   if (!raw) return defaultSettings;
   try {
-    return { ...defaultSettings, ...JSON.parse(raw) };
+    const parsed = JSON.parse(raw);
+    return {
+      ...defaultSettings,
+      ...parsed,
+      webdav: { ...defaultSettings.webdav, ...(parsed.webdav ?? {}) },
+    };
   } catch {
     return defaultSettings;
+  }
+}
+
+export async function updateBackup(rec: BackupRecord): Promise<void> {
+  const list = await getHistory();
+  const idx = list.findIndex((b) => b.id === rec.id);
+  if (idx >= 0) {
+    list[idx] = rec;
+    await storage.setItem(HISTORY_KEY, JSON.stringify(list));
   }
 }
 

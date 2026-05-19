@@ -1,0 +1,70 @@
+{
+  "summary": "Frontend smoke test on https://super-backup.preview.emergentagent.com revealed RED-SCREEN errors on both Settings and New Backup screens. Dashboard renders, but Encryption/Cloud-Upload flow and WebDAV Settings card are completely unreachable. The end-to-end encrypted backup flow, restore-with-password modal, badge-encrypted check, and delete-encrypted-from-detail tests are ALL BLOCKED because the New Backup screen throws ReferenceError on render. Additionally, runBackup() in backup.ts is missing the password/cloud/encrypted plumbing the new UI relies on.",
+  "backend_issues": { "critical": [], "minor": [] },
+  "frontend_issues": {
+    "ui_bugs": [
+      {
+        "component": "app/(tabs)/settings.tsx",
+        "issue": "RED SCREEN: 'ReferenceError: testWebdav is not defined' on Settings tab render. The Cloud (WebDAV) JSX references updateWebdav(...), testWebdav, and the testing state variable, but NONE of them are declared inside SettingsScreen. The Cloud (WebDAV) card therefore never renders at all and the entire Settings tab is unusable.",
+        "testID": "webdav-enabled / webdav-url / webdav-test",
+        "priority": "CRITICAL"
+      },
+      {
+        "component": "app/backup/new.tsx",
+        "issue": "RED SCREEN: 'ReferenceError: Eye is not defined' on the New Backup screen. The imports from lucide-react-native are missing: Lock, Eye, EyeOff, Cloud, CloudOff are all used in JSX but not imported. Screen cannot render, so password-input, toggle-password-visibility, cloud-toggle, start-backup are all unreachable.",
+        "testID": "password-input, toggle-password-visibility, cloud-toggle, start-backup",
+        "priority": "CRITICAL"
+      },
+      {
+        "component": "app/backup/new.tsx",
+        "issue": "BackupCloudError is referenced (instanceof BackupCloudError, e.record) inside the start() catch block but is not imported anywhere. Even after the icon issue is fixed, a partial-cloud-failure path will throw a second ReferenceError.",
+        "testID": "start-backup",
+        "priority": "CRITICAL"
+      }
+    ],
+    "integration_issues": [
+      {
+        "flow": "Encrypted backup creation",
+        "issue": "runBackup() in src/lib/backup.ts only accepts { name, categories, format, zipped, onProgress }. The New Backup screen calls it with additional `password` and `cloud` params and expects the returned record to carry `encrypted: true` and `cloud: {...}`. As implemented, password is silently dropped, file is written as plain .zip (not .zip.enc), the BackupRecord has no `encrypted` field set, and no WebDAV upload is attempted. The 'success banner mentions encrypted' and 'badge-encrypted (AES-256)' acceptance criteria cannot pass.",
+        "affected_testIDs": ["start-backup", "backup-success-banner", "badge-encrypted"]
+      },
+      {
+        "flow": "Encrypted restore from detail",
+        "issue": "Because the encrypted path is never produced by runBackup, the Backup Detail screen will never have rec.encrypted=true, so action-restore will fall into the unencrypted confirm dialog instead of opening the 'Decrypt backup' modal. restore-password / restore-confirm cannot be exercised end-to-end until backup.ts is updated.",
+        "affected_testIDs": ["action-restore", "restore-password", "restore-confirm"]
+      },
+      {
+        "flow": "WebDAV upload from detail",
+        "issue": "uploadBackupToCloud() in backup.ts calls a helper readFilePayload() that is not defined anywhere in the file. Action-cloud will throw at runtime if invoked.",
+        "affected_testIDs": ["action-cloud"]
+      }
+    ],
+    "design_issues": [],
+    "react_native_issues": [
+      {
+        "component": "app/(tabs)/settings.tsx",
+        "issue": "Line 2 has 'import { useCallback, useState } from \"react\";import { Linking, ...' on the same line — works but is a smell and easy to break next edit."
+      }
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "app/backup/new.tsx: add `Cloud, CloudOff, Eye, EyeOff, Lock` to the lucide-react-native import; import (or define+export) BackupCloudError from src/lib/backup.",
+    "app/(tabs)/settings.tsx: add inside SettingsScreen the `testing` useState, the `updateWebdav` helper that merges into settings.webdav and persists, and the `testWebdav` async handler that calls testConnection() and notifies. Without these the Settings tab is fully crashed.",
+    "src/lib/backup.ts: extend runBackup options with `password?: string` and `cloud?: { provider:'webdav'; config: WebDAVConfig }`; when password && zipped, call encryptString() on the base64 zip output, write to `${baseName}.zip.enc`, and set `encrypted: true` on the returned BackupRecord. Always set `encrypted` (false default) on the record so the new BackupRecord type is satisfied. When cloud is provided, await uploadBackupToCloud(rec, cloud.config) and attach `rec.cloud`; on upload failure throw `BackupCloudError` carrying the locally-saved record.",
+    "src/lib/backup.ts: export class BackupCloudError extends Error { record: BackupRecord } and a helper `readFilePayload(uri)` used by uploadBackupToCloud (currently referenced but undefined).",
+    "After fixes, retest the full flow: Dashboard → Create New Backup → deselect contacts/calendar → ensure zip on → enter password 'secret123' → start-backup → expect success banner mentions 'encrypted' and auto-nav to detail → badge-encrypted visible → action-restore opens Decrypt modal → wrong password shows 'Incorrect password' → correct password notifies 'Restored' → action-delete removes record."
+  ],
+  "critical_code_review_comments": [
+    "New Backup screen, Settings screen and backup runner were merged in an unfinished state — they reference symbols that do not exist (icons, helpers, error class, runBackup params). A lint/type-check (tsc --noEmit) before commit would have caught every one of these.",
+    "BackupRecord.encrypted is declared required in store.ts but runBackup never sets it — TypeScript would have flagged this if strict.",
+    "uploadBackupToCloud uses readFilePayload() which is not defined in backup.ts."
+  ],
+  "updated_files": [],
+  "success_rate": { "backend": "n/a (frontend-only run)", "frontend": "Dashboard renders; Settings 0%; New Backup 0%; Detail flows blocked downstream. Overall ~15% of requested checks pass." },
+  "seed_data_creation": "None.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "Once the main agent (a) adds the missing lucide icon imports and BackupCloudError import on app/backup/new.tsx, (b) defines testing/updateWebdav/testWebdav inside SettingsScreen, and (c) extends runBackup with password+cloud+encrypted plumbing and exports BackupCloudError + readFilePayload from src/lib/backup.ts, retest with viewport 375x667 against https://super-backup.preview.emergentagent.com. The full encrypted-backup acceptance flow can then be exercised end-to-end on web (storage is in-browser via web://superbackup/).",
+  "rca_of_issue": "Static review + live load reproduced two distinct ReferenceErrors immediately: Settings throws on `testWebdav is not defined` (line 43 entry, but actual culprit is JSX at lines ~190-256 referencing testWebdav/updateWebdav/testing which were never declared in this screen). New Backup throws on `Eye is not defined` (line 281) because new icon imports (Lock/Eye/EyeOff/Cloud/CloudOff) were never added to the lucide-react-native import list. A third latent bug: backup.ts runBackup() signature does not match the call-site in app/backup/new.tsx (password/cloud), so even once the screens render they will not actually produce encrypted/cloud backups. Mitigation: small, additive edits in three files listed under action_items."
+}

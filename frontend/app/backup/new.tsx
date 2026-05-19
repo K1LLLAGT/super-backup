@@ -40,7 +40,7 @@ const OPTIONS: Option[] = [
   { key: "calendar", label: "Calendar", Icon: CalendarDays, hint: "Events ±12 months" },
   { key: "notes", label: "Notes", Icon: NotebookPen, hint: "In-app notes" },
   { key: "files", label: "Files", Icon: FolderTree, hint: "App-accessible storage" },
-  { key: "sms", label: "SMS & Calls", Icon: MessageSquare, hint: "Custom Android build only", warn: true },
+  { key: "sms", label: "SMS & Calls", Icon: MessageSquare, hint: "Unlocked after Emergent Publish", warn: true },
 ];
 
 const FORMATS: BackupFormat[] = ["json", "csv", "txt"];
@@ -59,12 +59,17 @@ export default function NewBackup() {
   const [progress, setProgress] = useState({ current: 0, total: 0 });
   const [errorMsg, setErrorMsg] = useState<string>("");
   const [successMsg, setSuccessMsg] = useState<string>("");
+  const [password, setPassword] = useState<string>("");
+  const [passwordVisible, setPasswordVisible] = useState(false);
+  const [uploadCloud, setUploadCloud] = useState(false);
+  const [webdavReady, setWebdavReady] = useState(false);
 
   useEffect(() => {
     (async () => {
       const s = await getSettings();
       setFormat(s.defaultFormat);
       setZipped(s.defaultZip);
+      setWebdavReady(!!(s.webdav.enabled && s.webdav.baseUrl && s.webdav.username));
       if (params.only) {
         setSelected(new Set([params.only as Category]));
       }
@@ -92,11 +97,18 @@ export default function NewBackup() {
     setErrorMsg("");
     setSuccessMsg("");
     try {
+      const settings = await getSettings();
+      const cloud =
+        uploadCloud && webdavReady
+          ? ({ provider: "webdav" as const, config: settings.webdav })
+          : undefined;
       const rec = await runBackup({
         name: name.trim(),
         categories: Array.from(selected),
         format,
         zipped,
+        password: password.length ? password : undefined,
+        cloud,
         onProgress: ({ step: s, current, total }) => {
           setStep(s);
           setProgress({ current, total });
@@ -104,12 +116,29 @@ export default function NewBackup() {
       });
       await addBackup(rec);
       setBusy(false);
-      setSuccessMsg(`${rec.name} saved · ${humanSizeLocal(rec.sizeBytes)}`);
+      setSuccessMsg(
+        `${rec.name} saved · ${humanSizeLocal(rec.sizeBytes)}${
+          rec.encrypted ? " · encrypted" : ""
+        }${rec.cloud ? " · uploaded" : ""}`,
+      );
       setTimeout(() => {
         router.replace({ pathname: "/backup/[id]", params: { id: rec.id } });
-      }, 600);
+      }, 700);
     } catch (e: any) {
       setBusy(false);
+      if (e instanceof BackupCloudError) {
+        await addBackup(e.record);
+        setErrorMsg(
+          `Local backup saved, but cloud upload failed: ${e.message}. You can retry from the backup detail screen.`,
+        );
+        setTimeout(() => {
+          router.replace({
+            pathname: "/backup/[id]",
+            params: { id: e.record.id },
+          });
+        }, 1200);
+        return;
+      }
       setErrorMsg(e?.message ?? "Backup failed. Please try again.");
     }
   };
@@ -206,6 +235,80 @@ export default function NewBackup() {
               testID="zip-toggle"
               value={zipped}
               onValueChange={setZipped}
+              trackColor={{ false: "#2A2D35", true: theme.accent.primary }}
+              thumbColor="#fff"
+            />
+          </View>
+        </View>
+
+        <Text style={styles.overline}>Encryption</Text>
+        <View style={styles.card}>
+          <View style={styles.optionRow}>
+            <View style={styles.optIcon}>
+              <Lock size={18} color={theme.text.secondary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.optLabel}>Password (optional)</Text>
+              <Text style={styles.optHint}>
+                {zipped
+                  ? "AES-256 + PBKDF2 · file saved as .zip.enc"
+                  : "Requires ZIP — enable Compress to encrypt"}
+              </Text>
+            </View>
+          </View>
+          <View style={styles.passwordWrap}>
+            <TextInput
+              testID="password-input"
+              value={password}
+              onChangeText={setPassword}
+              placeholder={zipped ? "Leave empty to skip" : "Enable ZIP first"}
+              placeholderTextColor={theme.text.tertiary}
+              secureTextEntry={!passwordVisible}
+              editable={zipped}
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={styles.passwordInput}
+            />
+            <Pressable
+              testID="toggle-password-visibility"
+              onPress={() => setPasswordVisible((v) => !v)}
+              style={styles.eyeBtn}
+              hitSlop={8}
+            >
+              {passwordVisible ? (
+                <EyeOff size={16} color={theme.text.secondary} />
+              ) : (
+                <Eye size={16} color={theme.text.secondary} />
+              )}
+            </Pressable>
+          </View>
+        </View>
+
+        <Text style={styles.overline}>Cloud Upload</Text>
+        <View style={styles.card}>
+          <View style={styles.optionRow}>
+            <View style={styles.optIcon}>
+              {webdavReady ? (
+                <Cloud size={18} color={theme.text.secondary} />
+              ) : (
+                <CloudOff size={18} color={theme.text.tertiary} />
+              )}
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.optLabel}>
+                {webdavReady ? "Upload to WebDAV" : "WebDAV not configured"}
+              </Text>
+              <Text style={styles.optHint}>
+                {webdavReady
+                  ? "Send a copy to your WebDAV / Nextcloud server"
+                  : "Add server details in Settings → Cloud"}
+              </Text>
+            </View>
+            <Switch
+              testID="cloud-toggle"
+              value={uploadCloud && webdavReady}
+              onValueChange={(v) => setUploadCloud(v)}
+              disabled={!webdavReady}
               trackColor={{ false: "#2A2D35", true: theme.accent.primary }}
               thumbColor="#fff"
             />
@@ -376,4 +479,23 @@ const styles = StyleSheet.create({
   bannerSuccess: { borderColor: "rgba(16,185,129,0.5)", backgroundColor: "rgba(16,185,129,0.1)" },
   bannerErr: { color: theme.accent.danger, fontSize: 13 },
   bannerOk: { color: theme.accent.success, fontSize: 13, fontWeight: "600" },
+  passwordWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    paddingHorizontal: 14,
+    paddingBottom: 12,
+  },
+  passwordInput: {
+    flex: 1,
+    backgroundColor: theme.bg.elevated,
+    color: theme.text.primary,
+    borderRadius: theme.radius.button,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border.default,
+    fontFamily: theme.font.mono,
+  },
+  eyeBtn: { padding: 8, marginLeft: 4 },
 });

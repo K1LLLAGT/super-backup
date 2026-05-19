@@ -2,18 +2,24 @@ import { useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import {
   Image,
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import QRCode from "react-native-qrcode-svg";
 import {
   ChevronLeft,
+  Cloud,
+  CloudUpload,
   FileArchive,
+  Lock,
   QrCode,
   RotateCw,
   Share2,
@@ -27,13 +33,17 @@ import {
   deleteBackup,
   getBackup,
   getNotes,
+  getSettings,
   humanSize,
   saveNotes,
+  updateBackup,
 } from "@/src/lib/store";
 import {
+  deleteBackupCloud,
   deleteBackupFile,
   restoreNotesFromBackup,
   shareBackupFile,
+  uploadBackupToCloud,
 } from "@/src/lib/backup";
 import { confirmAction, notify } from "@/src/lib/dialog";
 
@@ -45,6 +55,9 @@ export default function BackupDetail() {
   const router = useRouter();
   const [rec, setRec] = useState<BackupRecord | null>(null);
   const [showQR, setShowQR] = useState(false);
+  const [showRestore, setShowRestore] = useState(false);
+  const [restorePassword, setRestorePassword] = useState("");
+  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     if (id) getBackup(id).then(setRec);
@@ -76,40 +89,80 @@ export default function BackupDetail() {
       );
       return;
     }
+    if (rec.encrypted) {
+      setRestorePassword("");
+      setShowRestore(true);
+      return;
+    }
     confirmAction({
       title: "Restore notes from this backup?",
       message: "Existing notes with the same id will be overwritten.",
       confirmLabel: "Restore",
-      onConfirm: async () => {
-        const restored = await restoreNotesFromBackup(rec.fileUri);
-        if (!restored) {
-          notify(
-            "Restore unsupported",
-            "Notes can only be restored from JSON (non-zipped) backups created in this app.",
-          );
-          return;
-        }
-        const current = await getNotes();
-        const map = new Map(current.map((n) => [n.id, n]));
-        restored.forEach((n) => map.set(n.id, n));
-        await saveNotes(Array.from(map.values()));
-        notify("Restored", `${restored.length} notes merged.`);
-      },
+      onConfirm: () => doRestore(),
     });
+  };
+
+  const doRestore = async (password?: string) => {
+    setBusy(true);
+    try {
+      const restored = await restoreNotesFromBackup(rec.fileUri, password);
+      if (!restored) {
+        notify(
+          rec.encrypted ? "Incorrect password" : "Restore unsupported",
+          rec.encrypted
+            ? "Could not decrypt the backup. Please check the password."
+            : "Notes were not found inside this backup.",
+        );
+        return;
+      }
+      const current = await getNotes();
+      const map = new Map(current.map((n) => [n.id, n]));
+      restored.forEach((n) => map.set(n.id, n));
+      await saveNotes(Array.from(map.values()));
+      setShowRestore(false);
+      notify("Restored", `${restored.length} notes merged.`);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const remove = () => {
     confirmAction({
       title: "Delete backup?",
-      message: `"${rec.name}" will be removed.`,
+      message: `"${rec.name}" will be removed${rec.cloud ? " (cloud copy will be deleted too)" : ""}.`,
       confirmLabel: "Delete",
       destructive: true,
       onConfirm: async () => {
+        if (rec.cloud) {
+          try {
+            const s = await getSettings();
+            await deleteBackupCloud(rec, s.webdav);
+          } catch {}
+        }
         await deleteBackupFile(rec.fileUri);
         await deleteBackup(rec.id);
         router.back();
       },
     });
+  };
+
+  const uploadNow = async () => {
+    setBusy(true);
+    try {
+      const s = await getSettings();
+      if (!s.webdav.enabled || !s.webdav.baseUrl || !s.webdav.username) {
+        notify("WebDAV not configured", "Add server details in Settings → Cloud.");
+        return;
+      }
+      const updated = await uploadBackupToCloud(rec, s.webdav);
+      await updateBackup(updated);
+      setRec(updated);
+      notify("Uploaded", `Sent to ${updated.cloud?.href}`);
+    } catch (e: any) {
+      notify("Upload failed", e?.message ?? "Network error");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const qrPayload = JSON.stringify({
@@ -149,6 +202,20 @@ export default function BackupDetail() {
             <Stat label="Format" value={rec.format.toUpperCase()} />
             <Stat label="Type" value={rec.zipped ? "ZIP" : "Single"} />
           </View>
+          <View style={styles.heroBadges}>
+            {rec.encrypted ? (
+              <View style={[styles.heroBadge, styles.heroBadgeEncrypted]} testID="badge-encrypted">
+                <Lock size={11} color={theme.text.primary} />
+                <Text style={styles.heroBadgeText}>AES-256</Text>
+              </View>
+            ) : null}
+            {rec.cloud ? (
+              <View style={[styles.heroBadge, styles.heroBadgeCloud]} testID="badge-cloud">
+                <Cloud size={11} color={theme.text.primary} />
+                <Text style={styles.heroBadgeText}>{rec.cloud.provider}</Text>
+              </View>
+            ) : null}
+          </View>
         </View>
 
         <Text style={styles.overline}>Contents</Text>
@@ -182,6 +249,12 @@ export default function BackupDetail() {
             label="QR Code"
             Icon={QrCode}
             onPress={() => setShowQR(true)}
+          />
+          <ActionBtn
+            testID="action-cloud"
+            label={rec.cloud ? "Re-upload" : "Upload"}
+            Icon={CloudUpload}
+            onPress={uploadNow}
           />
           <ActionBtn
             testID="action-restore"
@@ -231,6 +304,49 @@ export default function BackupDetail() {
             </Pressable>
           </View>
         </View>
+      </Modal>
+      <Modal visible={showRestore} animationType="slide" transparent onRequestClose={() => setShowRestore(false)}>
+        <KeyboardAvoidingView
+          style={styles.qrRoot}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          <View style={styles.qrCard}>
+            <View style={styles.qrHeader}>
+              <Text style={styles.qrTitle}>Decrypt backup</Text>
+              <Pressable testID="close-restore" onPress={() => setShowRestore(false)} hitSlop={12}>
+                <X size={20} color={theme.text.primary} />
+              </Pressable>
+            </View>
+            <Text style={styles.restoreBody}>
+              This backup is encrypted with AES-256. Enter the password used during creation
+              to restore the notes contained inside.
+            </Text>
+            <TextInput
+              testID="restore-password"
+              value={restorePassword}
+              onChangeText={setRestorePassword}
+              placeholder="Password"
+              placeholderTextColor={theme.text.tertiary}
+              secureTextEntry
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={styles.restoreInput}
+            />
+            <Pressable
+              testID="restore-confirm"
+              onPress={() => doRestore(restorePassword)}
+              disabled={busy || !restorePassword}
+              style={({ pressed }) => [
+                styles.qrShareBtn,
+                (busy || !restorePassword) && { opacity: 0.5 },
+                pressed && { transform: [{ scale: 0.97 }] },
+              ]}
+            >
+              <RotateCw size={16} color="#fff" />
+              <Text style={styles.qrShareText}>{busy ? "Decrypting..." : "Decrypt & restore"}</Text>
+            </Pressable>
+          </View>
+        </KeyboardAvoidingView>
       </Modal>
     </SafeAreaView>
   );
@@ -387,4 +503,54 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   qrShareText: { color: "#fff", fontWeight: "700" },
+  heroBadges: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 6,
+    marginTop: 12,
+    justifyContent: "center",
+  },
+  heroBadge: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 999,
+    borderWidth: StyleSheet.hairlineWidth,
+  },
+  heroBadgeEncrypted: {
+    backgroundColor: "rgba(245,158,11,0.15)",
+    borderColor: "rgba(245,158,11,0.5)",
+  },
+  heroBadgeCloud: {
+    backgroundColor: "rgba(37,99,235,0.18)",
+    borderColor: "rgba(37,99,235,0.5)",
+  },
+  heroBadgeText: {
+    color: theme.text.primary,
+    fontSize: 10,
+    letterSpacing: 0.6,
+    textTransform: "uppercase",
+    fontWeight: "700",
+  },
+  restoreBody: {
+    color: theme.text.secondary,
+    fontSize: 13,
+    marginTop: 12,
+    marginBottom: 14,
+    lineHeight: 19,
+  },
+  restoreInput: {
+    width: "100%",
+    backgroundColor: theme.bg.elevated,
+    color: theme.text.primary,
+    borderRadius: theme.radius.button,
+    paddingHorizontal: 14,
+    paddingVertical: 12,
+    fontSize: 15,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border.default,
+    fontFamily: theme.font.mono,
+  },
 });

@@ -7,6 +7,8 @@ import { Platform } from "react-native";
 import JSZip from "jszip";
 
 import { storage } from "@/src/utils/storage";
+import { encryptString, decryptString, isEncryptedString } from "./crypto";
+import { uploadFile as webdavUpload, deleteRemote as webdavDelete, WebDAVConfig } from "./webdav";
 import {
   BackupFormat,
   BackupRecord,
@@ -217,13 +219,26 @@ export async function collectFiles(): Promise<CollectResult> {
 }
 
 export async function collectSms(): Promise<CollectResult> {
-  // Expo Go does not allow reading SMS/Call logs (no native module).
+  // SMS/Call-Log read requires a native module (e.g. react-native-get-sms-android)
+  // which can only be linked in a Published Android build.
+  // The READ_SMS / READ_CALL_LOG permissions are declared in app.json so a
+  // Published build can ship a native module without further config changes.
+  if (Platform.OS !== "android") {
+    return {
+      category: "sms",
+      data: [],
+      count: 0,
+      available: false,
+      message: "SMS & Call Logs are Android-only.",
+    };
+  }
   return {
     category: "sms",
     data: [],
     count: 0,
     available: false,
-    message: "SMS & Call Logs require a custom Android build (not supported in Expo Go).",
+    message:
+      "SMS & Call Logs need a Published Android build. The required permissions are pre-declared in app.json.",
   };
 }
 
@@ -384,6 +399,7 @@ export async function runBackup(opts: {
 }
 
 function mimeFor(uri: string): string {
+  if (uri.endsWith(".zip.enc")) return "application/octet-stream";
   if (uri.endsWith(".zip")) return "application/zip";
   if (uri.endsWith(".json")) return "application/json";
   if (uri.endsWith(".csv")) return "text/csv";
@@ -435,8 +451,48 @@ export async function deleteBackupFile(uri: string): Promise<void> {
   } catch {}
 }
 
-export async function restoreNotesFromBackup(uri: string): Promise<Note[] | null> {
+export async function restoreNotesFromBackup(
+  uri: string,
+  password?: string,
+): Promise<Note[] | null> {
   try {
+    if (uri.endsWith(".zip.enc")) {
+      if (!password) return null;
+      let envelope: string;
+      if (IS_WEB) {
+        const raw = await storage.getItem<string>(webFileKey(uri), "");
+        if (!raw || !raw.startsWith("txt:")) return null;
+        envelope = raw.slice(4);
+      } else {
+        envelope = await FileSystem.readAsStringAsync(uri);
+      }
+      if (!isEncryptedString(envelope)) return null;
+      const b64 = decryptString(envelope, password);
+      const zip = await JSZip.loadAsync(b64, { base64: true });
+      const f = zip.file("notes.json");
+      if (!f) return null;
+      const txt = await f.async("string");
+      const arr = JSON.parse(txt);
+      return Array.isArray(arr) ? (arr as Note[]) : null;
+    }
+    if (uri.endsWith(".zip")) {
+      let b64: string;
+      if (IS_WEB) {
+        const raw = await storage.getItem<string>(webFileKey(uri), "");
+        if (!raw || !raw.startsWith("b64:")) return null;
+        b64 = raw.slice(4);
+      } else {
+        b64 = await FileSystem.readAsStringAsync(uri, {
+          encoding: FileSystem.EncodingType.Base64,
+        });
+      }
+      const zip = await JSZip.loadAsync(b64, { base64: true });
+      const f = zip.file("notes.json");
+      if (!f) return null;
+      const txt = await f.async("string");
+      const arr = JSON.parse(txt);
+      return Array.isArray(arr) ? (arr as Note[]) : null;
+    }
     if (!uri.endsWith(".json")) return null;
     let txt: string;
     if (IS_WEB) {
@@ -452,4 +508,30 @@ export async function restoreNotesFromBackup(uri: string): Promise<Note[] | null
   } catch {
     return null;
   }
+}
+
+export async function uploadBackupToCloud(
+  rec: BackupRecord,
+  config: WebDAVConfig,
+): Promise<BackupRecord> {
+  const filename = rec.fileUri.split("/").pop() ?? `${rec.name}.bin`;
+  const payload = await readFilePayload(rec.fileUri);
+  const res = await webdavUpload(config, filename, payload);
+  return {
+    ...rec,
+    cloud: {
+      provider: "webdav",
+      href: res.href,
+      filename,
+      uploadedAt: new Date().toISOString(),
+    },
+  };
+}
+
+export async function deleteBackupCloud(
+  rec: BackupRecord,
+  config: WebDAVConfig,
+): Promise<void> {
+  if (!rec.cloud) return;
+  await webdavDelete(config, rec.cloud.filename);
 }

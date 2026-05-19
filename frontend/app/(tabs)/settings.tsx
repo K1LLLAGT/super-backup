@@ -1,23 +1,25 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useState } from "react";
-import {
+import { useCallback, useState } from "react";import {
   Linking,
   Pressable,
   ScrollView,
   StyleSheet,
   Switch,
   Text,
+  TextInput,
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   Bell,
+  Cloud,
   FileCode2,
   HardDrive,
   Info,
   Lock,
   ShieldCheck,
   Trash2,
+  Wifi,
 } from "lucide-react-native";
 
 import { theme } from "@/src/lib/theme";
@@ -31,6 +33,7 @@ import {
   Settings,
 } from "@/src/lib/store";
 import { BACKUP_DIR, deleteBackupFile } from "@/src/lib/backup";
+import { testConnection } from "@/src/lib/webdav";
 import { confirmAction, notify } from "@/src/lib/dialog";
 import * as FileSystem from "expo-file-system/legacy";
 
@@ -171,6 +174,88 @@ export default function SettingsScreen() {
           </Pressable>
         </View>
 
+        <Text style={styles.overline}>Cloud (WebDAV)</Text>
+        <View style={styles.card}>
+          <View style={styles.row}>
+            <View style={styles.rowIcon}>
+              <Cloud size={18} color={theme.text.primary} />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.rowLabel}>Enable WebDAV upload</Text>
+              <Text style={styles.rowHint}>Per-backup opt-in · Local stays canonical</Text>
+            </View>
+            <Switch
+              testID="webdav-enabled"
+              value={settings.webdav.enabled}
+              onValueChange={(v) => updateWebdav({ enabled: v })}
+              trackColor={{ false: "#2A2D35", true: theme.accent.primary }}
+              thumbColor="#fff"
+            />
+          </View>
+          <TextInput
+            testID="webdav-url"
+            value={settings.webdav.baseUrl}
+            onChangeText={(v) => updateWebdav({ baseUrl: v })}
+            placeholder="https://cloud.example.com/remote.php/dav/files/USER"
+            placeholderTextColor={theme.text.tertiary}
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={styles.cloudInput}
+          />
+          <TextInput
+            testID="webdav-username"
+            value={settings.webdav.username}
+            onChangeText={(v) => updateWebdav({ username: v })}
+            placeholder="Username"
+            placeholderTextColor={theme.text.tertiary}
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={styles.cloudInput}
+          />
+          <TextInput
+            testID="webdav-password"
+            value={settings.webdav.password}
+            onChangeText={(v) => updateWebdav({ password: v })}
+            placeholder="App password"
+            placeholderTextColor={theme.text.tertiary}
+            secureTextEntry
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={styles.cloudInput}
+          />
+          <TextInput
+            testID="webdav-folder"
+            value={settings.webdav.folder}
+            onChangeText={(v) => updateWebdav({ folder: v })}
+            placeholder="Folder (e.g. SuperBackup)"
+            placeholderTextColor={theme.text.tertiary}
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={styles.cloudInput}
+          />
+          <Pressable
+            testID="webdav-test"
+            onPress={testWebdav}
+            disabled={
+              testing ||
+              !settings.webdav.enabled ||
+              !settings.webdav.baseUrl ||
+              !settings.webdav.username
+            }
+            style={({ pressed }) => [
+              styles.testBtn,
+              (testing ||
+                !settings.webdav.enabled ||
+                !settings.webdav.baseUrl ||
+                !settings.webdav.username) && { opacity: 0.5 },
+              pressed && { opacity: 0.8 },
+            ]}
+          >
+            <Wifi size={14} color={theme.text.primary} />
+            <Text style={styles.testText}>{testing ? "Testing..." : "Test connection"}</Text>
+          </Pressable>
+        </View>
+
         <Text style={styles.overline}>About</Text>
         <View style={styles.card}>
           <View style={styles.row}>
@@ -253,4 +338,29 @@ const styles = StyleSheet.create({
   dangerText: { color: theme.accent.danger, fontWeight: "700", letterSpacing: 0.3 },
   linkRow: { flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 10, paddingHorizontal: 6 },
   linkText: { color: theme.text.secondary, fontSize: 13 },
+  cloudInput: {
+    marginTop: 10,
+    backgroundColor: theme.bg.elevated,
+    color: theme.text.primary,
+    borderRadius: theme.radius.button,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 13,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border.default,
+    fontFamily: theme.font.mono,
+  },
+  testBtn: {
+    marginTop: 12,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+    paddingVertical: 11,
+    borderRadius: 8,
+    backgroundColor: theme.bg.elevated,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: theme.border.default,
+  },
+  testText: { color: theme.text.primary, fontWeight: "600", fontSize: 13 },
 });

@@ -46,7 +46,7 @@ const TILES: Tile[] = [
   { key: "calendar", label: "Calendar", Icon: CalendarDays, hint: "Events ±12mo" },
   { key: "notes", label: "Notes", Icon: NotebookPen, hint: "In-app notes" },
   { key: "files", label: "Files", Icon: FolderTree, hint: "App storage" },
-  { key: "sms", label: "SMS & Calls", Icon: MessageSquare, hint: "Custom build" },
+  { key: "sms", label: "SMS & Calls", Icon: MessageSquare, hint: "Available after Publish" },
 ];
 
 export default function Dashboard() {
