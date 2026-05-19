@@ -1,0 +1,38 @@
+{
+  "summary": "Frontend-only review of Super Backup Expo/RN app on web preview. Boot, navigation, dashboard tiles, History empty state, Notes CRUD, and Settings toggles all work correctly. The critical end-to-end Notes-only backup flow FAILS SILENTLY on the web preview: clicking Start Backup never persists a record (sb.history.v1 stays []), no alert/error is shown, and the user is returned to the form. Root cause is FileSystem.documentDirectory being null on web (Settings already exposes the broken path 'nullsuperbackup/'), causing FileSystem ops in runBackup to throw; the catch's Alert.alert is a no-op on react-native-web so the failure is invisible. Because the backup never succeeds on web, Backup Detail/QR/Restore/Delete actions could not be exercised end-to-end.",
+  "backend_issues": {"critical": [], "minor": []},
+  "frontend_issues": {
+    "ui_bugs": [
+      {"component": "app/(tabs)/settings.tsx", "issue": "Storage row shows file path 'nullsuperbackup/' on web preview because FileSystem.documentDirectory is null. Indicates BACKUP_DIR is broken on web.", "testID": "settings-storage-used", "priority": "HIGH"}
+    ],
+    "integration_issues": [
+      {"flow": "Create New Backup (Notes only, JSON, ZIP off) -> History -> Detail/QR", "issue": "After clicking Start Backup, runBackup silently fails on web. sb.history.v1 remains []; no Alert dialog, no console error, no progress UI. Resulting downstream tests for Backup Detail screen, QR modal, Share/Restore/Delete from detail could not be verified end-to-end on web preview.", "affected_testIDs": ["start-backup", "backup-row-*", "action-qr", "qr-code", "action-share", "action-restore", "action-delete"]}
+    ],
+    "design_issues": [
+      {"screen": "All screens", "issues": ["Deprecation warning in console: 'props.pointerEvents is deprecated. Use style.pointerEvents' (likely from a dependency; non-blocking but should be cleaned up)."]}
+    ],
+    "react_native_issues": [
+      {"component": "src/lib/backup.ts", "issue": "Uses expo-file-system/legacy directly which does not provide a usable documentDirectory on web; runBackup has no web-safe fallback. Errors thrown inside runBackup are swallowed because Alert.alert with multi-button options is effectively a no-op on react-native-web. Needs either: (a) a web stub that builds a Blob and triggers a download, or (b) explicit Platform.OS === 'web' guard that surfaces a clear in-UI error (banner / Text) instead of relying on Alert.alert."}
+    ]
+  },
+  "test_report_links": [],
+  "action_items": [
+    "Make runBackup web-aware: detect FileSystem.documentDirectory == null (web) and either implement a Blob-based download path or display an explicit in-UI message via a state/banner instead of Alert.alert.",
+    "Replace the silent Alert.alert('Backup failed', ...) with an inline error state in the New Backup screen so failures are visible on web preview.",
+    "Fix Settings 'Used by backups' row so it does not display the literal string 'nullsuperbackup/' when documentDirectory is null (hide row or show 'N/A on web').",
+    "Re-run the Notes-only end-to-end flow on an Android/Expo Go device or once a web shim is in place; then verify History row appears, Detail screen renders stats, QR modal shows the SVG QR (qr-code testID), Share returns false gracefully on web, Restore on a non-JSON archive shows the unsupported alert, and Delete removes the record."
+  ],
+  "critical_code_review_comments": [
+    "app/(tabs)/settings.tsx renders BACKUP_DIR raw in the Storage row; should sanitize when documentDirectory is null.",
+    "src/lib/backup.ts: BACKUP_DIR is built unconditionally from FileSystem.documentDirectory; on web this becomes 'nullsuperbackup/'. ensureDir/writeAsStringAsync are not web-safe.",
+    "app/backup/new.tsx start() catches errors but reports only via Alert.alert which is a no-op for multi-button alerts on react-native-web; consider an inline error banner.",
+    "Console deprecation warning: props.pointerEvents -> style.pointerEvents (originating from a dependency). Track upstream upgrade."
+  ],
+  "updated_files": [],
+  "success_rate": {"backend": "N/A (frontend-only)", "frontend": "8/9 features verified; end-to-end backup creation on web preview failed silently"},
+  "seed_data_creation": "Seeded a Notes entry via localStorage (sb.notes.v1) and via Notes UI to make Notes-only backup possible without device permissions.",
+  "retest_needed": true,
+  "should_main_agent_self_test": false,
+  "context_for_next_testing_agent": "App tested on mobile viewport 390x844 at https://super-backup.preview.emergentagent.com. Tabs render via expo-router (vault/history/notes/settings). Backup flow is exposed at /backup/new (modal Stack screen) and detail at /backup/[id]. Use localStorage keys sb.notes.v1, sb.history.v1, sb.settings.v1 for state inspection. On web, FileSystem.documentDirectory is null; until main agent adds a web shim, the Start Backup flow cannot be exercised end-to-end via the web preview — test on Expo Go / Android, or have main agent add a web Blob-download path before retesting. Verified testIDs that already work: status-card, cta-create-backup, tile-{contacts|photos|calendar|notes|files|sms}, tab-icon-{vault|history|notes|settings}, history-empty, empty-create-backup, add-note-fab, note-title-input, note-body-input, save-note, settings-format-{json|csv|txt}, settings-default-zip, settings-auto-backup, clear-all-backups, option-*, format-*, zip-toggle, start-backup. Untested due to backup not persisting on web: backup-row-*, action-share/qr/restore/delete, qr-code, close-qr.",
+  "rca_of_issue": "Reproduction: 1) Open preview URL on mobile viewport. 2) Add a Note via the Notes tab (persists to localStorage). 3) Tap Create New Backup, deselect Contacts and Calendar so only Notes is selected, optionally toggle zip off. 4) Tap Start Backup. Expected: progress UI then Alert 'Backup complete' and a new row in History. Actual on web: button briefly disabled then form returns to idle, no Alert, no console error, sb.history.v1 stays '[]'. RCA: src/lib/backup.ts builds BACKUP_DIR from FileSystem.documentDirectory which is null on react-native-web (visible as 'nullsuperbackup/' in Settings). FileSystem.makeDirectoryAsync/writeAsStringAsync fail; runBackup throws. The catch block in app/backup/new.tsx invokes Alert.alert with multi-button which is a no-op on react-native-web, so the user sees nothing. Mitigation: Add a Platform.OS === 'web' branch in runBackup that constructs a Blob (JSZip already supports type:'blob' and 'uint8array') and triggers a browser download / data: URI, plus persist a synthetic fileUri in the record so History still works; and replace Alert.alert failure with an inline error state in NewBackup screen."
+}
